@@ -7,7 +7,7 @@ const express = require('express');
 const app = express();
 const cors = require('cors');
 const mongoose = require('mongoose');
-const bcrypt = require('bcrypt');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
 
@@ -18,11 +18,17 @@ const multer = require('multer');
 const MONGO_URI = process.env.MONGO_URI;
 const JWT_SECRET = process.env.JWT_SECRET;
 const IMGBB_API_KEY = process.env.IMGBB_API_KEY;
+// Do not throw at import time: on Vercel that crashes the whole function
+// with an opaque FUNCTION_INVOCATION_FAILED. Instead, record the problem
+// and let the /api middleware below return a readable 503 JSON response.
+let configError = null;
 if (!MONGO_URI) {
-  throw new Error('MONGO_URI is not set. Copy backend/.env.example to backend/.env and fill it in locally, or set it in the Vercel dashboard.');
+  configError = 'MONGO_URI is not set';
+} else if (!JWT_SECRET) {
+  configError = 'JWT_SECRET is not set';
 }
-if (!JWT_SECRET) {
-  throw new Error('JWT_SECRET is not set. Copy backend/.env.example to backend/.env and fill it in locally, or set it in the Vercel dashboard.');
+if (configError) {
+  console.error(`Configuration error: ${configError}. Copy backend/.env.example to backend/.env locally, or set it in the Vercel dashboard.`);
 }
 
 // CORS configuration (same-origin Vercel traffic does not need CORS;
@@ -110,12 +116,17 @@ async function connectDB() {
 
 // Kick off the connection at startup. Failures are logged (not fatal) and
 // retried on the next API request by the middleware below.
-connectDB().catch(err => {
-  console.error('❌ MongoDB Connection Error:', err.message);
-});
+if (MONGO_URI) {
+  connectDB().catch(err => {
+    console.error('❌ MongoDB Connection Error:', err.message);
+  });
+}
 
 // Ensure the DB is connected before handling API requests (serverless-safe).
 app.use('/api', async (req, res, next) => {
+  if (configError) {
+    return res.status(503).json({ success: false, error: 'Server configuration incomplete', message: configError });
+  }
   try {
     await connectDB();
     next();
