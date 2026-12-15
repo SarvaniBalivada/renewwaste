@@ -1,0 +1,5 @@
+# Dependencies are installed by Vercel from the root package.json.
+# Never ship local node_modules in a deployment — a partial copy is what
+# crashed the API function (Cannot find module './debug').
+node_modules
+backend/node_modules
