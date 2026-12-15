@@ -10,9 +10,11 @@ import Marketplace from './pages/Marketplace'; // Import Marketplace component
 import Feedback from './pages/Feedback'; // Import Feedback component
 import MyOrders from './pages/MyOrders'; // Import MyOrders component
 import MyListings from './pages/MyListings'; // Import MyListings component
+import { AuthProvider } from './context/AuthContext'; // Global auth state provider
 
 function App() {
   return (
+    <AuthProvider>
     <Router>
       <div className="App">
         <Navbar /> {/* Include Navbar here */}
@@ -29,6 +31,7 @@ function App() {
         </Routes>
       </div>
     </Router>
+    </AuthProvider>
   );
 }
 

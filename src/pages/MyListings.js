@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import API_BASE_URL from '../config';
+import { useAuth } from '../context/AuthContext';
 
 const TYPE_BADGES = {
   sell: { label: 'Sell', backgroundColor: '#e8f5e9', color: '#2e7d32' },
@@ -19,13 +20,13 @@ function getStatus(item) {
 }
 
 function MyListings() {
+  const { token, logout } = useAuth();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const fetchListings = async () => {
-      const token = localStorage.getItem('token');
       if (!token) {
         window.location.href = '/login';
         return;
@@ -37,8 +38,7 @@ function MyListings() {
         });
 
         if (response.status === 401) {
-          localStorage.removeItem('token');
-          localStorage.removeItem('userId');
+          logout();
           window.location.href = '/login';
           return;
         }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import API_BASE_URL from '../config';
+import { useAuth } from '../context/AuthContext';
 
 const TYPE_BADGES = {
   sell: { label: 'Sell', backgroundColor: '#e8f5e9', color: '#2e7d32' },
@@ -9,19 +10,19 @@ const TYPE_BADGES = {
 };
 
 function MyOrders() {
+  const { token, logout } = useAuth();
   const [orders, setOrders] = useState([]);
   const [receivedOrders, setReceivedOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchJson = async (url, token) => {
+    const fetchJson = async (url) => {
       const response = await fetch(`${API_BASE_URL}${url}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (response.status === 401) {
-        localStorage.removeItem('token');
-        localStorage.removeItem('userId');
+        logout();
         window.location.href = '/login';
         return null;
       }
@@ -33,7 +34,6 @@ function MyOrders() {
     };
 
     const fetchOrders = async () => {
-      const token = localStorage.getItem('token');
       if (!token) {
         window.location.href = '/login';
         return;
@@ -41,8 +41,8 @@ function MyOrders() {
 
       try {
         const [mine, received] = await Promise.all([
-          fetchJson('/api/orders', token),
-          fetchJson('/api/orders/received', token),
+          fetchJson('/api/orders'),
+          fetchJson('/api/orders/received'),
         ]);
         if (mine === null || received === null) return; // redirected to login
         setOrders(mine);

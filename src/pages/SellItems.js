@@ -1,9 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { Dialog, DialogTitle, DialogContent, DialogActions, Button } from '@mui/material';
 import API_BASE_URL from '../config';
+import { useAuth } from '../context/AuthContext';
 
 function SellItems() {
   const fileInputRef = useRef(null);
+  const { token, logout } = useAuth();
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -36,7 +38,6 @@ function SellItems() {
       const file = e.target.files[0];
       if (!file) return;
 
-      const token = localStorage.getItem('token');
       if (!token) {
         setError('Please login to upload an image.');
         window.location.href = '/login';
@@ -58,8 +59,7 @@ function SellItems() {
         });
 
         if (response.status === 401) {
-          localStorage.removeItem('token');
-          localStorage.removeItem('userId');
+          logout();
           window.location.href = '/login';
           return;
         }
@@ -104,7 +104,6 @@ function SellItems() {
         return;
       }
 
-      const token = localStorage.getItem('token');
       if (!token) {
         setError('Please login to list an item.');
         window.location.href = '/login';
@@ -126,8 +125,7 @@ function SellItems() {
 
       if (response.status === 401) {
         // Session expired or invalid: clear stored session and go to login
-        localStorage.removeItem('token');
-        localStorage.removeItem('userId');
+        logout();
         window.location.href = '/login';
         return;
       }

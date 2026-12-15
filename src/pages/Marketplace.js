@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { Box, Typography, TextField, Select, MenuItem, Container, Dialog, DialogTitle, DialogContent, DialogActions, Button } from '@mui/material';
 import './CardStyles.css';
 import API_BASE_URL from '../config';
+import { useAuth } from '../context/AuthContext';
 
 function Marketplace() {
+  const { token, userId, logout } = useAuth();
   const [items, setItems] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState('');
@@ -33,7 +35,6 @@ function Marketplace() {
 
   const handleBuyNow = async (item) => {
     try {
-      const token = localStorage.getItem('token');
       if (!token) {
         alert('Please login to place an order.');
         window.location.href = '/login';
@@ -55,8 +56,7 @@ function Marketplace() {
 
       if (response.status === 401) {
         // Session expired or invalid: clear stored session and go to login
-        localStorage.removeItem('token');
-        localStorage.removeItem('userId');
+        logout();
         window.location.href = '/login';
         return;
       }
@@ -208,7 +208,7 @@ function Marketplace() {
                     {item.listingType}
                   </span>
                 </div>
-                {item.userId && item.userId === localStorage.getItem('userId') ? (
+                {item.userId && item.userId === userId ? (
                   <button className="card-button" disabled style={{ opacity: 0.6, cursor: 'not-allowed' }}>
                     YOUR LISTING
                   </button>
