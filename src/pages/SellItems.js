@@ -31,30 +31,53 @@ function SellItems() {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    
+
     input.onchange = async (e) => {
       const file = e.target.files[0];
-      if (file) {
-        try {
-          const formData = new FormData();
-          formData.append('image', file);
-          
-          const response = await fetch('https://api.imgbb.com/1/upload?key=a70cab1997d85fa756fa4bfbc83877b3', {
-            method: 'POST',
-            body: formData
-          });
+      if (!file) return;
 
-          const data = await response.json();
-          if (data.data.url) {
-            setFormData(prev => ({
-              ...prev,
-              imageUrl: data.data.url
-            }));
-          }
-        } catch (error) {
-          setError('Failed to upload image. Please try again.');
-          console.error('Upload error:', error);
+      const token = localStorage.getItem('token');
+      if (!token) {
+        setError('Please login to upload an image.');
+        window.location.href = '/login';
+        return;
+      }
+
+      try {
+        const formData = new FormData();
+        formData.append('image', file);
+
+        // Upload goes through our backend, which holds the imgBB key
+        // server-side. The browser never sees a third-party API key.
+        const response = await fetch(`${API_BASE_URL}/api/upload`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData
+        });
+
+        if (response.status === 401) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('userId');
+          window.location.href = '/login';
+          return;
         }
+
+        const data = await response.json().catch(() => ({}));
+        const imageUrl = data.url || data.data?.url;
+        if (!response.ok || !imageUrl) {
+          throw new Error(data.message || data.error || 'Failed to upload image. Please try again.');
+        }
+
+        setFormData(prev => ({
+          ...prev,
+          imageUrl
+        }));
+        setError('');
+      } catch (error) {
+        setError(error.message || 'Failed to upload image. Please try again.');
+        console.error('Upload error:', error);
       }
     };
 
@@ -70,9 +93,21 @@ function SellItems() {
         return;
       }
 
+      if (!formData.imageUrl) {
+        setError('Please upload an image for your listing');
+        return;
+      }
+
       // If listing type is 'sell', validate price
       if (formData.listingType === 'sell' && !formData.price) {
         setError('Please enter a price for selling items');
+        return;
+      }
+
+      const token = localStorage.getItem('token');
+      if (!token) {
+        setError('Please login to list an item.');
+        window.location.href = '/login';
         return;
       }
 
@@ -80,8 +115,8 @@ function SellItems() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
-        credentials: 'include', // Add this to include cookies
         body: JSON.stringify({
           ...formData,
           // Set price to 0 for non-sell listings
@@ -89,9 +124,17 @@ function SellItems() {
         })
       });
 
+      if (response.status === 401) {
+        // Session expired or invalid: clear stored session and go to login
+        localStorage.removeItem('token');
+        localStorage.removeItem('userId');
+        window.location.href = '/login';
+        return;
+      }
+
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Failed to list item');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.message || errorData.error || 'Failed to list item');
       }
 
       setOpenPopup(true);
@@ -141,8 +184,14 @@ function SellItems() {
             required
           >
             <option value="">Select Waste Type</option>
-            <option value="industrial">Industrial Waste</option>
+            <option value="plastic">Plastic</option>
+            <option value="paper">Paper</option>
+            <option value="glass">Glass</option>
+            <option value="metal">Metal</option>
             <option value="organic">Organic/Compostable</option>
+            <option value="electronic">Electronic (E-Waste)</option>
+            <option value="textile">Textile/Clothing</option>
+            <option value="industrial">Industrial Waste</option>
             <option value="recyclable">Recyclable Materials</option>
           </select>
         </div>

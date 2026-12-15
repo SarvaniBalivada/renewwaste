@@ -10,42 +10,14 @@
       }
     },
     {
-      "src": "api/items.js",
-      "use": "@vercel/node"
-    },
-    {
-      "src": "api/auth.js",
-      "use": "@vercel/node"
-    },
-    {
-      "src": "api/orders.js",
-      "use": "@vercel/node"
-    },
-    {
-      "src": "api/feedback.js",
+      "src": "api/index.js",
       "use": "@vercel/node"
     }
   ],
   "routes": [
     {
-      "src": "/api/items",
-      "dest": "/api/items.js"
-    },
-    {
-      "src": "/api/auth/signup",
-      "dest": "/api/auth.js"
-    },
-    {
-      "src": "/api/auth/login",
-      "dest": "/api/auth.js"
-    },
-    {
-      "src": "/api/orders",
-      "dest": "/api/orders.js"
-    },
-    {
-      "src": "/api/feedback",
-      "dest": "/api/feedback.js"
+      "src": "/api/(.*)",
+      "dest": "/api/index.js"
     },
     {
       "src": "/static/(.*)",

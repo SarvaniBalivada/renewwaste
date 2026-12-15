@@ -1,15 +1,39 @@
-require('dotenv').config();
+const path = require('path');
+// Load backend/.env explicitly so the same file is used regardless of the
+// working directory the server is started from. On Vercel the values come
+// from the dashboard env vars instead and dotenv simply finds no file.
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const app = express();
 const cors = require('cors');
-const path = require('path');
 const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const multer = require('multer');
 
-// CORS configuration
+// Secrets come only from the environment (backend/.env locally, Vercel
+// dashboard in production). There are deliberately no hardcoded fallbacks:
+// a missing secret is a deploy/config error and must fail fast at startup
+// rather than silently signing tokens / connecting with a public value.
+const MONGO_URI = process.env.MONGO_URI;
+const JWT_SECRET = process.env.JWT_SECRET;
+const IMGBB_API_KEY = process.env.IMGBB_API_KEY;
+if (!MONGO_URI) {
+  throw new Error('MONGO_URI is not set. Copy backend/.env.example to backend/.env and fill it in locally, or set it in the Vercel dashboard.');
+}
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET is not set. Copy backend/.env.example to backend/.env and fill it in locally, or set it in the Vercel dashboard.');
+}
+
+// CORS configuration (same-origin Vercel traffic does not need CORS;
+// FRONTEND_URL lets a separately-hosted frontend call this API)
+const allowedOrigins = ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:5000'];
+if (process.env.FRONTEND_URL) allowedOrigins.push(process.env.FRONTEND_URL);
 app.use(cors({
-    origin: ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:5000'],
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      return callback(null, false);
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Origin', 'Accept']
@@ -18,52 +42,90 @@ app.use(cors({
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Request logger middleware
+// Request logger middleware (passwords redacted so credentials never reach logs)
 app.use((req, res, next) => {
-  console.log(`${req.method} ${req.path}`, req.body);
+  const safeBody = { ...(req.body || {}) };
+  if (safeBody.password) safeBody.password = '[REDACTED]';
+  console.log(`${req.method} ${req.path}`, safeBody);
   next();
 });
 
-// Serve static files from the React app's public directory
-app.use(express.static(path.join(__dirname, '../public'), {
-  index: false,
-  dotfiles: 'ignore'
-}));
+// Static files + SPA fallback are only needed for the local Express server.
+// On Vercel, the static build is served by the platform and only /api/*
+// requests reach this app (see api/index.js), so skip file serving there.
+if (!process.env.VERCEL) {
+  // Serve static files from the React app's public directory
+  app.use(express.static(path.join(__dirname, '../public'), {
+    index: false,
+    dotfiles: 'ignore'
+  }));
 
-// Handle manifest.json specifically
-app.get('/manifest.json', (req, res) => {
-    res.sendFile(path.join(__dirname, '../public/manifest.json'));
+  // Handle manifest.json specifically
+  app.get('/manifest.json', (req, res) => {
+      res.sendFile(path.join(__dirname, '../public/manifest.json'));
+  });
+
+  app.get('/%PUBLIC_URL%/manifest.json', (req, res) => {
+      res.sendFile(path.join(__dirname, '../public/manifest.json'));
+  });
+
+  app.get('/favicon.ico', (req, res) => {
+      res.sendFile(path.join(__dirname, '../public/favicon.ico'));
+  });
+
+  // Basic route for testing
+  app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, '../public/index.html'));
+  });
+}
+
+// MongoDB Connection (MONGO_URI is loaded and validated at the top)
+
+// Cached connection so the same app works as a long-lived local server
+// and as a reused Vercel serverless function (api/index.js).
+let cached = global.__renewwasteMongoose;
+if (!cached) {
+  cached = global.__renewwasteMongoose = { conn: null, promise: null };
+}
+
+async function connectDB() {
+  if (cached.conn) return cached.conn;
+  if (!cached.promise) {
+    cached.promise = mongoose.connect(MONGO_URI, {
+      useNewUrlParser: true,
+      useUnifiedTopology: true
+    })
+      .then(m => {
+        console.log('✅ MongoDB Connected Successfully!');
+        cached.conn = m;
+        return m;
+      })
+      .catch(err => {
+        cached.promise = null; // allow the next request to retry
+        throw err;
+      });
+  }
+  return cached.promise;
+}
+
+// Kick off the connection at startup. Failures are logged (not fatal) and
+// retried on the next API request by the middleware below.
+connectDB().catch(err => {
+  console.error('❌ MongoDB Connection Error:', err.message);
 });
 
-app.get('/%PUBLIC_URL%/manifest.json', (req, res) => {
-    res.sendFile(path.join(__dirname, '../public/manifest.json'));
-});
-
-app.get('/favicon.ico', (req, res) => {
-    res.sendFile(path.join(__dirname, '../public/favicon.ico'));
-});
-
-// Basic route for testing
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/index.html'));
-});
-
-// MongoDB Connection
-const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://saisairam075_db_user:sarvani9418@cluster0.m7i3acf.mongodb.net/';
-console.log('Connecting to MongoDB...');
-
-mongoose.connect(MONGO_URI, {
-    useNewUrlParser: true,
-    useUnifiedTopology: true
-})
-.then(() => console.log('✅ MongoDB Connected Successfully!'))
-.catch(err => {
+// Ensure the DB is connected before handling API requests (serverless-safe).
+app.use('/api', async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
     console.error('❌ MongoDB Connection Error:', err.message);
-    process.exit(1);
+    res.status(503).json({ success: false, error: 'Database unavailable', message: 'Database unavailable' });
+  }
 });
 
-// JWT Secret
-const JWT_SECRET = process.env.JWT_SECRET || 'wasteloop-secret-key-2024';
+// JWT_SECRET is loaded and validated at the top of the file.
 
 // ==================== MONGOOSE MODELS ====================
 
@@ -99,48 +161,161 @@ const orderSchema = new mongoose.Schema({
 });
 const Order = mongoose.model('Order', orderSchema);
 
+// Feedback Schema (persisted via POST /api/feedback)
+const feedbackSchema = new mongoose.Schema({
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, trim: true, lowercase: true },
+    message: { type: String, required: true, trim: true },
+    createdAt: { type: Date, default: Date.now }
+});
+const Feedback = mongoose.model('Feedback', feedbackSchema);
+
+// ==================== AUTH MIDDLEWARE ====================
+// Verifies the Bearer JWT sent by the frontend and attaches req.userId.
+// Applied to write/sensitive routes; public reads (GET /api/items) stay open.
+function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+
+  if (!token) {
+    return res.status(401).json({ success: false, error: 'Authentication required', message: 'Authentication required' });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    req.userId = decoded.userId;
+    next();
+  } catch (err) {
+    return res.status(401).json({ success: false, error: 'Invalid or expired token', message: 'Invalid or expired token' });
+  }
+}
+
 // ==================== ITEMS API ====================
 
-// POST - Create new item
-app.post('/api/items', async (req, res) => {
+// POST - Create new item (login required)
+app.post('/api/items', requireAuth, async (req, res) => {
   try {
     const { title, description, category, price, listingType, wasteCategory, quantity, imageUrl } = req.body;
-    console.log('Received item data:', req.body);
 
     if (!title || !wasteCategory || !quantity || !imageUrl) {
-      return res.status(400).json({ error: 'Missing required fields' });
+      return res.status(400).json({ success: false, error: 'Missing required fields', message: 'Missing required fields' });
+    }
+
+    const parsedQuantity = Number(quantity);
+    if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
+      return res.status(400).json({ success: false, error: 'Invalid quantity', message: 'Invalid quantity' });
+    }
+
+    let parsedPrice = 0;
+    if (listingType === 'sell') {
+      parsedPrice = Number(price);
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        return res.status(400).json({ success: false, error: 'Invalid price', message: 'Invalid price' });
+      }
     }
 
     const newItem = new Item({
       title,
       description: description || '',
       category: category || '',
-      price: listingType === 'sell' ? Number(price) : 0,
+      price: parsedPrice,
       imageUrl,
       listingType: listingType || 'sell',
       wasteCategory,
-      quantity: Number(quantity)
+      quantity: parsedQuantity
     });
 
     const savedItem = await newItem.save();
-    console.log('Item saved to database:', savedItem);
     res.status(201).json(savedItem);
   } catch (error) {
     console.error('Server error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ success: false, error: 'Failed to create item', message: 'Failed to create item' });
   }
 });
 
-// GET - Fetch all items
+// GET - Fetch all items (public)
 app.get('/api/items', async (req, res) => {
   try {
     const items = await Item.find().sort({ createdAt: -1 });
-    console.log('Sending items to frontend:', items);
     res.setHeader('Content-Type', 'application/json');
     res.status(200).json(items);
   } catch (error) {
     console.error('Error fetching items:', error);
-    res.status(500).json({ error: 'Failed to fetch items' });
+    res.status(500).json({ success: false, error: 'Failed to fetch items', message: 'Failed to fetch items' });
+  }
+});
+
+// ==================== IMAGE UPLOAD API ====================
+// The browser never talks to imgBB directly (the API key would be public
+// in the JS bundle). It POSTs the file here with its Bearer token; the
+// server forwards it to imgBB using the secret IMGBB_API_KEY.
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 }
+});
+
+// multer errors (e.g. file too large) must become a 400, not the generic 500.
+function singleImage(req, res, next) {
+  upload.single('image')(req, res, (err) => {
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({ success: false, error: err.message, message: err.message });
+    }
+    if (err) {
+      return res.status(400).json({ success: false, error: 'Failed to process uploaded file', message: 'Failed to process uploaded file' });
+    }
+    return next();
+  });
+}
+
+// POST - Upload an image (login required)
+app.post('/api/upload', requireAuth, singleImage, async (req, res) => {
+  if (!IMGBB_API_KEY) {
+    return res.status(503).json({ success: false, error: 'Image upload is not configured', message: 'Image upload is not configured' });
+  }
+
+  if (!req.file) {
+    return res.status(400).json({ success: false, error: 'No image file provided', message: 'No image file provided' });
+  }
+
+  try {
+    const url = `https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`;
+
+    // imgBB accepts either a binary multipart field or a base64 string;
+    // try binary first, then fall back to base64 for compatibility.
+    const attempts = [
+      () => {
+        const form = new FormData();
+        form.append('image', new Blob([req.file.buffer], { type: req.file.mimetype }), req.file.originalname || 'image');
+        return fetch(url, { method: 'POST', body: form });
+      },
+      () => {
+        const form = new FormData();
+        form.append('image', req.file.buffer.toString('base64'));
+        return fetch(url, { method: 'POST', body: form });
+      }
+    ];
+
+    let data = null;
+    for (const attempt of attempts) {
+      const upstream = await attempt();
+      data = await upstream.json().catch(() => null);
+      if (upstream.ok && data?.data?.url) break;
+      data = null;
+    }
+
+    if (!data?.data?.url) {
+      return res.status(502).json({ success: false, error: 'Image host rejected the upload', message: 'Image host rejected the upload' });
+    }
+
+    return res.status(201).json({
+      success: true,
+      url: data.data.url,
+      data: { url: data.data.url, display_url: data.data.display_url || data.data.url }
+    });
+  } catch (error) {
+    console.error('Upload error:', error);
+    return res.status(502).json({ success: false, error: 'Failed to upload image', message: 'Failed to upload image' });
   }
 });
 
@@ -149,8 +324,19 @@ app.get('/api/items', async (req, res) => {
 // POST - Signup
 app.post('/api/auth/signup', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = req.body?.password;
+
+    if (!email || !password || typeof password !== 'string') {
+      return res.status(400).json({ success: false, error: 'Email and password are required', message: 'Email and password are required' });
+    }
+    if (!/.+@.+\..+/.test(email)) {
+      return res.status(400).json({ success: false, error: 'Invalid email address', message: 'Invalid email address' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 6 characters', message: 'Password must be at least 6 characters' });
+    }
+
     // Check if user exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
@@ -181,7 +367,13 @@ app.post('/api/auth/signup', async (req, res) => {
 // POST - Login
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = req.body?.password;
+
+    if (!email || !password || typeof password !== 'string') {
+      return res.status(400).json({ success: false, error: 'Email and password are required', message: 'Email and password are required' });
+    }
+
     const user = await User.findOne({ email });
 
     if (!user) {
@@ -208,78 +400,125 @@ app.post('/api/auth/login', async (req, res) => {
 
 // ==================== ORDERS API ====================
 
-// POST - Create order
-app.post('/api/orders', async (req, res) => {
+// POST - Create order (login required; order is linked to the token user)
+app.post('/api/orders', requireAuth, async (req, res) => {
   try {
-    console.log('Received order data:', req.body);
-    
-    const { deliveryAddress } = req.body;
-    
-    if (!deliveryAddress) {
-      return res.status(400).json({ 
+    const { deliveryAddress, itemId } = req.body || {};
+
+    if (!deliveryAddress || !String(deliveryAddress).trim()) {
+      return res.status(400).json({
         success: false,
-        error: 'Please provide your complete delivery address'
+        error: 'Please provide your complete delivery address',
+        message: 'Please provide your complete delivery address'
       });
     }
 
-    const newOrder = new Order({
-      userId: 'anonymous',
-      itemId: req.body.itemId || 'temp-id',
-      deliveryAddress,
-      status: 'placed'
-    });
+    if (!itemId || !mongoose.Types.ObjectId.isValid(itemId)) {
+      return res.status(400).json({ success: false, error: 'Invalid item', message: 'Invalid item' });
+    }
 
-    const savedOrder = await newOrder.save();
-    
-    res.status(201).json({ 
-      success: true,
-      message: 'Thank you! Your order has been placed successfully.',
-      order: savedOrder 
-    });
+    // Atomically reserve one unit so concurrent orders cannot oversell.
+    const reserved = await Item.findOneAndUpdate(
+      { _id: itemId, quantity: { $gte: 1 } },
+      { $inc: { quantity: -1 } },
+      { new: true }
+    );
+
+    if (!reserved) {
+      const exists = await Item.findById(itemId);
+      const msg = exists ? 'Item is out of stock' : 'Item not found';
+      return res.status(exists ? 400 : 404).json({ success: false, error: msg, message: msg });
+    }
+
+    try {
+      const savedOrder = await new Order({
+        userId: req.userId,
+        itemId,
+        deliveryAddress: String(deliveryAddress).trim(),
+        status: 'placed'
+      }).save();
+
+      return res.status(201).json({
+        success: true,
+        message: 'Thank you! Your order has been placed successfully.',
+        order: savedOrder
+      });
+    } catch (saveError) {
+      // Roll back the reservation so stock stays consistent.
+      await Item.updateOne({ _id: itemId }, { $inc: { quantity: 1 } });
+      throw saveError;
+    }
   } catch (error) {
     console.error('Order error:', error);
-    res.status(500).json({ 
+    res.status(500).json({
       success: false,
-      error: 'Sorry, we could not place your order. Please try again.'
+      error: 'Sorry, we could not place your order. Please try again.',
+      message: 'Sorry, we could not place your order. Please try again.'
     });
   }
 });
 
-// GET - Fetch all orders
-app.get('/api/orders', async (req, res) => {
+// GET - Fetch the logged-in user's orders (login required)
+app.get('/api/orders', requireAuth, async (req, res) => {
   try {
-    const orders = await Order.find().sort({ orderDate: -1 });
+    const orders = await Order.find({ userId: req.userId }).sort({ orderDate: -1 });
     res.status(200).json(orders);
   } catch (error) {
     console.error('Error fetching orders:', error);
-    res.status(500).json({ error: 'Failed to fetch orders' });
+    res.status(500).json({ success: false, error: 'Failed to fetch orders', message: 'Failed to fetch orders' });
   }
 });
 
 // ==================== FEEDBACK API ====================
 
-app.post('/api/feedback', (req, res) => {
-  const { name, email, message } = req.body;
-  console.log('Feedback received:', { name, email, message });
-  res.status(201).json({ message: 'Feedback submitted successfully' });
+app.post('/api/feedback', async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const message = String(req.body?.message || '').trim();
+
+  if (!name || !email || !message) {
+    return res.status(400).json({ success: false, error: 'Name, email and message are required', message: 'Name, email and message are required' });
+  }
+  if (!/.+@.+\..+/.test(email)) {
+    return res.status(400).json({ success: false, error: 'Invalid email address', message: 'Invalid email address' });
+  }
+
+  try {
+    await new Feedback({ name, email, message }).save();
+    return res.status(201).json({ success: true, message: 'Feedback submitted successfully' });
+  } catch (error) {
+    console.error('Feedback error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to submit feedback', message: 'Failed to submit feedback' });
+  }
 });
 
-// Catch-all route for React (SPA) - must be last
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, '../public/index.html'));
-});
+// Catch-all route for React (SPA) - local server only (Vercel serves the
+// static build itself, so this must not swallow API 404s in serverless mode)
+if (!process.env.VERCEL) {
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, '../public/index.html'));
+  });
+}
 
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error(err.stack);
   res.setHeader('Content-Type', 'application/json');
-  res.status(500).json({ 
+  res.status(500).json({
     success: false,
-    error: 'Something went wrong!'
+    error: 'Something went wrong!',
+    message: 'Something went wrong!'
   });
 });
 
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+// Export the app so the SAME backend runs locally (backend/server.js)
+// and as a Vercel serverless function (api/index.js). Only listen when
+// executed directly, not when imported by the serverless entry point.
+if (require.main === module) {
+  const PORT = process.env.PORT || 5000;
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+module.exports = app;

@@ -15,8 +15,8 @@ function Marketplace() {
     const fetchItems = async () => {
       try {
         const response = await fetch(`${API_BASE_URL}/api/items`);
-        const data = await response.json();
-        setItems(data);
+        const data = await response.json().catch(() => []);
+        setItems(Array.isArray(data) ? data : []);
       } catch (error) {
         console.error('Error fetching items:', error);
       }
@@ -33,10 +33,18 @@ function Marketplace() {
 
   const handleBuyNow = async (item) => {
     try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        alert('Please login to place an order.');
+        window.location.href = '/login';
+        return;
+      }
+
       const response = await fetch(`${API_BASE_URL}/api/orders`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           itemId: item._id,
@@ -45,17 +53,26 @@ function Marketplace() {
         })
       });
 
+      if (response.status === 401) {
+        // Session expired or invalid: clear stored session and go to login
+        localStorage.removeItem('token');
+        localStorage.removeItem('userId');
+        window.location.href = '/login';
+        return;
+      }
+
       if (response.ok) {
         alert('Order placed successfully! You will receive it within 2-3 business days.');
         setOpenDialog(false);
         setDeliveryAddress('');
         setSelectedItem(null);
       } else {
-        throw new Error('Failed to place order');
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.message || data.error || 'Failed to place order');
       }
     } catch (error) {
       console.error('Error placing order:', error);
-      alert('Failed to place order. Please try again.');
+      alert(error.message || 'Failed to place order. Please try again.');
     }
   };
 
