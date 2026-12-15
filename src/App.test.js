@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
 
-test('renders learn react link', () => {
+test('renders WasteLoop brand and home page', () => {
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  expect(screen.getByText('WasteLoop')).toBeInTheDocument();
+  expect(screen.getByText(/welcome to wasteloop/i)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /browse items/i })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /marketplace/i })).toBeInTheDocument();
 });
