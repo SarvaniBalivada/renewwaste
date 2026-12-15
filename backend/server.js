@@ -158,14 +158,21 @@ const itemSchema = new mongoose.Schema({
     listingType: { type: String, default: 'sell' },
     wasteCategory: { type: String, required: true },
     quantity: { type: Number, required: true },
+    userId: { type: String },
     createdAt: { type: Date, default: Date.now }
 });
 const Item = mongoose.model('Item', itemSchema);
 
 // Order Schema
 const orderSchema = new mongoose.Schema({
-    userId: { type: String, required: true },
-    itemId: { type: String, required: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    itemId: { type: mongoose.Schema.Types.ObjectId, ref: 'Item', required: true },
+    // Snapshot of the item at order time, so the order history still shows
+    // correctly even if the listing is later edited or removed.
+    itemTitle: { type: String },
+    itemPrice: { type: Number },
+    itemImageUrl: { type: String },
+    itemListingType: { type: String },
     deliveryAddress: { type: String, required: true },
     status: { type: String, default: 'placed' },
     orderDate: { type: Date, default: Date.now }
@@ -233,7 +240,8 @@ app.post('/api/items', requireAuth, async (req, res) => {
       imageUrl,
       listingType: listingType || 'sell',
       wasteCategory,
-      quantity: parsedQuantity
+      quantity: parsedQuantity,
+      userId: req.userId
     });
 
     const savedItem = await newItem.save();
@@ -445,6 +453,10 @@ app.post('/api/orders', requireAuth, async (req, res) => {
       const savedOrder = await new Order({
         userId: req.userId,
         itemId,
+        itemTitle: reserved.title,
+        itemPrice: reserved.price,
+        itemImageUrl: reserved.imageUrl,
+        itemListingType: reserved.listingType,
         deliveryAddress: String(deliveryAddress).trim(),
         status: 'placed'
       }).save();
@@ -469,14 +481,36 @@ app.post('/api/orders', requireAuth, async (req, res) => {
   }
 });
 
-// GET - Fetch the logged-in user's orders (login required)
+// GET - Fetch the logged-in user's orders with item details (login required)
 app.get('/api/orders', requireAuth, async (req, res) => {
   try {
-    const orders = await Order.find({ userId: req.userId }).sort({ orderDate: -1 });
+    const orders = await Order.find({ userId: req.userId })
+      .populate('itemId', 'title price imageUrl wasteCategory listingType')
+      .sort({ orderDate: -1 });
     res.status(200).json(orders);
   } catch (error) {
     console.error('Error fetching orders:', error);
     res.status(500).json({ success: false, error: 'Failed to fetch orders', message: 'Failed to fetch orders' });
+  }
+});
+
+// GET - Fetch orders placed ON the logged-in user's listings (seller view)
+app.get('/api/orders/received', requireAuth, async (req, res) => {
+  try {
+    const myItems = await Item.find({ userId: req.userId }).select('_id');
+    const itemIds = myItems.map(item => item._id);
+
+    const orders = itemIds.length
+      ? await Order.find({ itemId: { $in: itemIds } })
+          .populate('itemId', 'title price imageUrl wasteCategory listingType')
+          .populate('userId', 'email')
+          .sort({ orderDate: -1 })
+      : [];
+
+    res.status(200).json(orders);
+  } catch (error) {
+    console.error('Error fetching received orders:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch received orders', message: 'Failed to fetch received orders' });
   }
 });
 

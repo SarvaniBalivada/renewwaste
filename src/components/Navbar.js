@@ -21,7 +21,10 @@ function Navbar() {
         <Link to="/sell">Sell Items</Link>
         <Link to="/feedback">Feedback</Link> {/* Corrected the path */}
         {isLoggedIn ? (
-          <button onClick={handleLogout} className="nav-button">Logout</button>
+          <>
+            <Link to="/my-orders">My Orders</Link>
+            <button onClick={handleLogout} className="nav-button">Logout</button>
+          </>
         ) : (
           <Link to="/login">Login</Link>
         )}
