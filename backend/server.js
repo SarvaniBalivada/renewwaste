@@ -436,6 +436,16 @@ app.post('/api/orders', requireAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid item', message: 'Invalid item' });
     }
 
+    const item = await Item.findById(itemId);
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Item not found', message: 'Item not found' });
+    }
+
+    // The seller cannot buy/claim/exchange their own listing.
+    if (item.userId && String(item.userId) === String(req.userId)) {
+      return res.status(400).json({ success: false, error: 'You cannot order your own item', message: 'You cannot order your own item' });
+    }
+
     // Atomically reserve one unit so concurrent orders cannot oversell.
     const reserved = await Item.findOneAndUpdate(
       { _id: itemId, quantity: { $gte: 1 } },
@@ -444,9 +454,7 @@ app.post('/api/orders', requireAuth, async (req, res) => {
     );
 
     if (!reserved) {
-      const exists = await Item.findById(itemId);
-      const msg = exists ? 'Item is out of stock' : 'Item not found';
-      return res.status(exists ? 400 : 404).json({ success: false, error: msg, message: msg });
+      return res.status(400).json({ success: false, error: 'Item is out of stock', message: 'Item is out of stock' });
     }
 
     try {

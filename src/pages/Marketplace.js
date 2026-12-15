@@ -208,12 +208,18 @@ function Marketplace() {
                     {item.listingType}
                   </span>
                 </div>
-                <button 
-                  className="card-button"
-                  onClick={() => handleOpenBuyDialog(item)}
-                >
-                  {item.listingType === 'sell' ? 'BUY NOW' : item.listingType === 'donate' ? 'CLAIM' : 'EXCHANGE'}
-                </button>
+                {item.userId && item.userId === localStorage.getItem('userId') ? (
+                  <button className="card-button" disabled style={{ opacity: 0.6, cursor: 'not-allowed' }}>
+                    YOUR LISTING
+                  </button>
+                ) : (
+                  <button
+                    className="card-button"
+                    onClick={() => handleOpenBuyDialog(item)}
+                  >
+                    {item.listingType === 'sell' ? 'BUY NOW' : item.listingType === 'donate' ? 'CLAIM' : 'EXCHANGE'}
+                  </button>
+                )}
               </div>
             </div>
           ))}
