@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 
 function Navbar() {
   const navigate = useNavigate();
-  const { isLoggedIn, logout } = useAuth();
+  const { isAuthenticated, logout } = useAuth();
 
   const handleLogout = () => {
     logout();
@@ -20,7 +20,7 @@ function Navbar() {
         <Link to="/upcycle-ideas">Upcycle Ideas</Link>
         <Link to="/sell">Sell Items</Link>
         <Link to="/feedback">Feedback</Link> {/* Corrected the path */}
-        {isLoggedIn ? (
+        {isAuthenticated ? (
           <>
             <Link to="/my-orders">My Orders</Link>
             <Link to="/my-listings">My Listings</Link>

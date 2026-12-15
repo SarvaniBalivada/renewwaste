@@ -55,7 +55,7 @@ function Marketplace() {
       });
 
       if (response.status === 401) {
-        // Session expired or invalid: clear stored session and go to login
+        // Session expired or invalid: clear session via context and go to login
         logout();
         window.location.href = '/login';
         return;

@@ -17,7 +17,7 @@ function MyOrders() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchJson = async (url) => {
+    const fetchJson = async (url, token) => {
       const response = await fetch(`${API_BASE_URL}${url}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -41,8 +41,8 @@ function MyOrders() {
 
       try {
         const [mine, received] = await Promise.all([
-          fetchJson('/api/orders'),
-          fetchJson('/api/orders/received'),
+          fetchJson('/api/orders', token),
+          fetchJson('/api/orders/received', token),
         ]);
         if (mine === null || received === null) return; // redirected to login
         setOrders(mine);
