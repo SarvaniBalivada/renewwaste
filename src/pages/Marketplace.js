@@ -212,6 +212,10 @@ function Marketplace() {
                   <button className="card-button" disabled style={{ opacity: 0.6, cursor: 'not-allowed' }}>
                     YOUR LISTING
                   </button>
+                ) : item.quantity === 0 ? (
+                  <button className="card-button" disabled style={{ opacity: 0.6, cursor: 'not-allowed' }}>
+                    SOLD OUT
+                  </button>
                 ) : (
                   <button
                     className="card-button"

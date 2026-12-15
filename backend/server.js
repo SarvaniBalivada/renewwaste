@@ -338,6 +338,43 @@ app.post('/api/upload', requireAuth, singleImage, async (req, res) => {
   }
 });
 
+// GET - Fetch the logged-in user's own listings with order stats (login required)
+// Shows every listing the user created (ordered or not) plus how many
+// orders each received and who bought/claimed it.
+app.get('/api/items/mine', requireAuth, async (req, res) => {
+  try {
+    const items = await Item.find({ userId: req.userId }).sort({ createdAt: -1 }).lean();
+    if (!items.length) {
+      return res.status(200).json([]);
+    }
+
+    const orders = await Order.find({ itemId: { $in: items.map(i => i._id) } })
+      .populate('userId', 'email')
+      .select('itemId userId')
+      .lean();
+
+    const statsByItem = new Map();
+    for (const order of orders) {
+      const key = String(order.itemId);
+      if (!statsByItem.has(key)) statsByItem.set(key, { count: 0, buyers: [] });
+      const stats = statsByItem.get(key);
+      stats.count += 1;
+      const email = order.userId?.email;
+      if (email && !stats.buyers.includes(email)) stats.buyers.push(email);
+    }
+
+    const result = items.map(item => {
+      const stats = statsByItem.get(String(item._id)) || { count: 0, buyers: [] };
+      return { ...item, orderCount: stats.count, buyers: stats.buyers };
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    console.error('Error fetching my listings:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch your listings', message: 'Failed to fetch your listings' });
+  }
+});
+
 // ==================== AUTH API ====================
 
 // POST - Signup

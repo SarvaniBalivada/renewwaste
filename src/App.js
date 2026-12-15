@@ -9,6 +9,7 @@ import Login from './pages/Login'; // Import Login component
 import Marketplace from './pages/Marketplace'; // Import Marketplace component
 import Feedback from './pages/Feedback'; // Import Feedback component
 import MyOrders from './pages/MyOrders'; // Import MyOrders component
+import MyListings from './pages/MyListings'; // Import MyListings component
 
 function App() {
   return (
@@ -23,6 +24,7 @@ function App() {
           <Route path="/upcycle-ideas" element={<UpcycleIdeas />} /> {/* Define UpcycleIdeas route */}
           <Route path="/feedback" element={<Feedback />} /> {/* Define Feedback route */}
           <Route path="/my-orders" element={<MyOrders />} /> {/* Define MyOrders route */}
+          <Route path="/my-listings" element={<MyListings />} /> {/* Define MyListings route */}
           {/* Add other routes here if needed */}
         </Routes>
       </div>

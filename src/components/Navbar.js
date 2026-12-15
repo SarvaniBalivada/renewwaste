@@ -23,6 +23,7 @@ function Navbar() {
         {isLoggedIn ? (
           <>
             <Link to="/my-orders">My Orders</Link>
+            <Link to="/my-listings">My Listings</Link>
             <button onClick={handleLogout} className="nav-button">Logout</button>
           </>
         ) : (
